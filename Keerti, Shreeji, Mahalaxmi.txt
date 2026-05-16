@@ -1,0 +1,243 @@
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, TextInput, View, TouchableOpacity, FlatList, Alert, SafeAreaView } from 'react-native';
+
+export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [pin, setPin] = useState('');
+  
+  // 🔐 आपका सुरक्षा पासवर्ड
+  const MASTER_PIN = "keerti"; 
+
+  // 🏪 डिफ़ॉल्ट रूप से पहली दुकान (Keerti Jewellers) खुली रहेगी
+  const [currentShop, setCurrentShop] = useState('Keerti Jewellers'); 
+  const [activeTab, setActiveTab] = useState('Gold'); 
+  
+  const [name, setName] = useState('');
+  const [weight, setWeight] = useState('');
+  const [customerName, setCustomerName] = useState(''); 
+  const [karigarName, setKarigarName] = useState('');
+  const [givenWeight, setGivenWeight] = useState('');
+  const [receivedWeight, setReceivedWeight] = useState('');
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [barcodeInput, setBarcodeInput] = useState(''); 
+  const [stockList, setStockList] = useState([]);
+
+  useEffect(() => {
+    if (isAuthenticated) { loadOfflineData(); }
+  }, [isAuthenticated, currentShop]);
+
+  const loadOfflineData = () => {
+    try {
+      const savedData = localStorage.getItem(`keerti_data_${currentShop}`);
+      if (savedData) { setStockList(JSON.parse(savedData)); } 
+      else { setStockList([]); }
+    } catch (e) { setStockList([]); }
+  };
+
+  const handleLogin = () => {
+    if (pin.toLowerCase() === MASTER_PIN) { setIsAuthenticated(true); } 
+    else { Alert.alert("गलत पासवर्ड", "कृपया सही सुरक्षा पासवर्ड दर्ज करें!"); setPin(''); }
+  };
+
+  const handleAddItem = () => {
+    const serialNo = stockList.length + 1;
+    const dateStr = new Date().toLocaleDateString('hi-IN');
+    let itemName = name;
+    let itemWeight = weight ? parseFloat(weight) : 0;
+    let givenWt = givenWeight ? parseFloat(givenWeight) : 0;
+    let receivedWt = receivedWeight ? parseFloat(receivedWeight) : 0;
+
+    if (activeTab === 'Karigar') {
+      if (!karigarName || (!givenWeight && !receivedWeight)) return Alert.alert("त्रुटि", "नाम भरें!");
+      itemName = karigarName;
+    } else if (activeTab === 'Udhar') {
+      if (!customerName || !weight) return Alert.alert("त्रुटि", "नाम भरें!");
+      itemName = customerName;
+    } else {
+      if (!name || !weight) return Alert.alert("त्रुटि", "नाम भरें!");
+    }
+
+    const newItem = {
+      id: Date.now().toString(),
+      serialNo: serialNo,
+      type: activeTab,
+      itemName: itemName,
+      itemWeight: itemWeight,
+      givenWt: givenWt,
+      receivedWt: receivedWt,
+      isSold: 0,
+      barcode: barcodeInput,
+      date: dateStr
+    };
+
+    const updatedList = [newItem, ...stockList];
+    setStockList(updatedList);
+    localStorage.setItem(`keerti_data_${currentShop}`, JSON.stringify(updatedList));
+    setName(''); setWeight(''); setCustomerName(''); setKarigarName(''); setGivenWeight(''); setReceivedWeight(''); setBarcodeInput('');
+    Alert.alert("सफलता", `${currentShop} में एंट्री सुरक्षित हुई!`);
+  };
+
+  const handleMarkSold = (id) => {
+    const updatedList = stockList.map(item => item.id === id ? { ...item, isSold: item.isSold === 1 ? 0 : 1 } : item);
+    setStockList(updatedList);
+    localStorage.setItem(`keerti_data_${currentShop}`, JSON.stringify(updatedList));
+  };
+
+  const exportToExcel = () => {
+    if (stockList.length === 0) return Alert.alert("खाली", "बैकअप के लिए कोई डेटा नहीं है!");
+    let csvContent = "data:text/csv;charset=utf-8,ShopName,SerialNo,Type,Item/Customer Name,Weight(g),GivenWt(g),ReceivedWt(g),Status,Barcode,Date\n";
+    stockList.forEach((item) => {
+      const status = item.isSold === 1 ? "SOLD OUT" : "IN STOCK";
+      csvContent += ${currentShop},${item.serialNo},${item.type},"${item.itemName}",${item.itemWeight},${item.givenWt},${item.receivedWt},${status},${item.barcode || ""},${item.date}\n;
+    });
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `${currentShop.replace(/\s+/g, '_')}_Backup.csv`);document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    Alert.alert("सफलता", "बैकअप एक्सेल फाइल डाउनलोड हो गई है!");
+  };
+
+  const filteredStock = stockList.filter(item => item.type === activeTab && (item.serialNo.toString().includes(searchQuery) || (item.barcode && item.barcode.includes(searchQuery))));
+  const totalGoldWeight = stockList.filter(item => item.type === 'Gold' && item.isSold === 0).reduce((acc, curr) => acc + curr.itemWeight, 0);
+  const totalSilverWeight = stockList.filter(item => item.type === 'Silver' && item.isSold === 0).reduce((acc, curr) => acc + curr.itemWeight, 0);
+  const totalUdharWeight = stockList.filter(item => item.type === 'Udhar').reduce((acc, curr) => acc + curr.itemWeight, 0);
+  const totalKarigarBalance = stockList.filter(item => item.type === 'Karigar').reduce((acc, curr) => acc + (curr.givenWt - curr.receivedWt), 0);
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView style={styles.loginContainer}>
+        <Text style={styles.loginLogo}>✨ Keerti Jewellers ✨</Text>
+        <Text style={styles.loginSub}>सुरक्षित ऑफलाइन मल्टी-शॉप सिस्टम</Text>
+        <TextInput style={styles.pinInput} placeholder="पासवर्ड दर्ज करें" secureTextEntry autoCapitalize="none" value={pin} onChangeText={setPin} />
+        <TouchableOpacity style={styles.loginButton} onPress={handleLogin}><Text style={styles.buttonText}>तिजोरी खोलें</Text></TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.shopSelectorBar}>
+        {/* 🏪 आपकी तीनों दुकानों के असली मैन्युअल नाम */}
+        {['Keerti Jewellers', 'Shreeji Jewellers', 'Mahalaxmi Jewellers'].map((shop) => (
+          <TouchableOpacity key={shop} style={[styles.shopMinibutton, currentShop === shop && styles.activeShopMinibutton]} onPress={() => setCurrentShop(shop)}>
+            <Text style={[styles.shopMinibuttonText, currentShop === shop && styles.activeShopMinibuttonText]}>
+              {shop === 'Keerti Jewellers' ? '🏪 Keerti' : shop === 'Shreeji Jewellers' ? 'Shreeji' : 'Mahalaxmi'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 8 }}>
+        <Text style={styles.mainHeader}>📍 {currentShop}</Text>
+        <TouchableOpacity style={styles.backupButton} onPress={exportToExcel}><Text style={{ color: '#fff', fontSize: 11, fontWeight: 'bold' }}>💾 एक्सेल बैकअप</Text></TouchableOpacity>
+      </View>
+      <View style={styles.tabContainer}>
+        {['Gold', 'Silver', 'Udhar', 'Karigar'].map((tab) => (
+          <TouchableOpacity key={tab} style={[styles.tabButton, activeTab === tab && styles.activeTabButton]} onPress={() => setActiveTab(tab)}>
+            <Text style={[styles.tabButtonText, activeTab === tab && styles.activeTabButtonText]}>{tab === 'Gold' ? '🥇 सोना' : tab === 'Silver' ? '🥈 चांदी' : tab === 'Udhar' ? '📝 उधार' : '⚒️ कारीगर'}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <View style={styles.formCard}>
+        {activeTab === 'Karigar' ? (
+          <View>
+            <TextInput style={styles.input} placeholder="कारीगर का नाम" value={karigarName} onChangeText={setKarigarName} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <TextInput style={[styles.input, { flex: 0.48 }]} placeholder="दिया (g)" keyboardType="numeric" value={givenWeight} onChangeText={setGivenWeight} />
+              <TextInput style={[styles.input, { flex: 0.48 }]} placeholder="लिया (g)" keyboardType="numeric" value={receivedWeight} onChangeText={setReceivedWeight} />
+            </View>
+          </View>
+        ) : activeTab === 'Udhar' ? (
+          <TextInput style={styles.input} placeholder="ग्राहक का नाम" value={customerName} onChangeText={setCustomerName} />
+        ) : (
+          <TextInput style={styles.input} placeholder="आइटम का नाम" value={name} onChangeText={setName} />
+        )}{activeTab !== 'Karigar' && <TextInput style={styles.input} placeholder="वजन (ग्राम)" keyboardType="numeric" value={weight} onChangeText={setWeight} />}
+        <TextInput style={styles.input} placeholder="🏷️ टैग बारकोड नंबर (यदि हो)" value={barcodeInput} onChangeText={setBarcodeInput} />
+        <TouchableOpacity style={[styles.saveButton, { padding: 10 }]} onPress={handleAddItem}><Text style={styles.buttonText}>+ एंट्री सेव करें</Text></TouchableOpacity>
+      </View>
+      <TextInput style={styles.searchInput} placeholder="🔍 S.No या बारकोड नंबर से खोजें..." value={searchQuery} onChangeText={setSearchQuery} />
+      <View style={styles.listHeaderRow}>
+        <Text style={[styles.gridHeader, {flex: 0.6}]}>S.No</Text>
+        <Text style={[styles.gridHeader, {flex: 1.8}]}>नाम/विवरण</Text>
+        <Text style={[styles.gridHeader, {flex: 1.6}]}>{activeTab === 'Karigar' ? 'दिया/लिया' : 'वजन'}</Text>
+        <Text style={[styles.gridHeader, {flex: 1.2}]}>एक्शन</Text>
+      </View>
+      <FlatList
+        data={filteredStock}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <View style={[styles.rowItem, item.isSold === 1 && styles.soldRow]}>
+            <Text style={[{flex: 0.6, fontWeight:'bold'}, item.isSold === 1 && styles.soldText]}>#{item.serialNo}</Text>
+            <View style={{flex: 1.8}}>
+              <Text style={[styles.itemNameText, item.isSold === 1 && styles.soldText]}>{item.itemName}</Text>
+              {item.barcode ? <Text style={{fontSize: 10, color:'#777'}}>🏷️ {item.barcode}</Text> : null}
+              <Text style={styles.dateText}>{item.date}</Text>
+            </View>
+            {item.type === 'Karigar' ? (
+              <View style={{flex: 1.6}}>
+                <Text style={{fontSize: 11, color: 'green'}}>Out: {item.givenWt}g</Text>
+                <Text style={{fontSize: 11, color: 'blue'}}>In: {item.receivedWt}g</Text>
+                <Text style={{fontSize: 11, fontWeight: 'bold', color: '#cc8500'}}>Bal: {(item.givenWt - item.receivedWt).toFixed(2)}g</Text>
+              </View>
+            ) : ( <Text style={[{flex: 1.6, fontWeight:'600'}, item.isSold === 1 && styles.soldText]}>{item.itemWeight}g</Text> )}
+            <View style={{flex: 1.2}}>
+              {item.type !== 'Udhar' && item.type !== 'Karigar' ? (
+                <TouchableOpacity style={[styles.soldButton, item.isSold === 1 && styles.soldButtonActive]} onPress={() => handleMarkSold(item.id)}>
+                  <Text style={styles.soldButtonText}>{item.isSold === 1 ? "Unsold" : "Sold"}</Text>
+                </TouchableOpacity>
+              ) : <Text style={{color: '#666', fontSize: 12}}>दर्ज है</Text>}
+            </View>
+          </View>
+        )}
+        contentContainerStyle={{ paddingBottom: 85 }}
+      />
+      <View style={styles.footerSummary}>
+        <View style={styles.summaryBox}><Text style={styles.summaryLabel}>सोना</Text><Text style={styles.summaryValue}>{totalGoldWeight.toFixed(2)}g</Text></View>
+        <View style={styles.summaryBox}><Text style={styles.summaryLabel}>चांदी</Text><Text style={styles.summaryValue}>{totalSilverWeight.toFixed(2)}g</Text></View>
+        <View style={styles.summaryBox}><Text style={styles.summaryLabel}>उधार</Text><Text style={[styles.summaryValue, {color:'#d32f2f'}]}>{totalUdharWeight.toFixed(2)}g</Text></View>
+        <View style={styles.summaryBox}><Text style={styles.summaryLabel}>कारीगर</Text><Text style={[styles.summaryValue, {color:'#cc8500'}]}>{totalKarigarBalance.toFixed(2)}g</Text></View>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  loginContainer: { flex: 1, backgroundColor: '#1a1a1a', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  loginLogo: { fontSize: 32, fontWeight: 'bold', color: '#d4af37', marginBottom: 10 },
+  loginSub: { fontSize: 16, color: '#aaa', marginBottom: 30 },
+  pinInput: { backgroundColor: '#fff', width: '80%', padding: 12, borderRadius: 10, textAlign: 'center', fontSize: 18, marginBottom: 20 },loginButton: { backgroundColor: '#d4af37', width: '80%', padding: 12, borderRadius: 10, alignItems: 'center' },
+  container: { flex: 1, backgroundColor: '#f9f9f9', paddingHorizontal: 10 },
+  shopSelectorBar: { flexDirection: 'row', backgroundColor: '#ddd', padding: 4, borderRadius: 6, marginTop: 10, justifyContent: 'space-between' },
+  shopMinibutton: { flex: 1, paddingVertical: 6, alignItems: 'center', borderRadius: 4, marginHorizontal: 2 },
+  activeShopMinibutton: { backgroundColor: '#856404' },
+  shopMinibuttonText: { fontSize: 11, color: '#333', fontWeight: 'bold' },
+  activeShopMinibuttonText: { color: '#fff' },
+  mainHeader: { fontSize: 15, fontWeight: 'bold', color: '#856404' },
+  backupButton: { backgroundColor: '#2e7d32', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6 },
+  tabContainer: { flexDirection: 'row', marginBottom: 8, backgroundColor: '#eee', borderRadius: 8, padding: 2 },
+  tabButton: { flex: 1, paddingVertical: 6, alignItems: 'center', borderRadius: 6 },
+  activeTabButton: { backgroundColor: '#fff', elevation: 1 },
+  tabButtonText: { fontSize: 11, color: '#666', fontWeight: '600' },
+  activeTabButtonText: { color: '#856404', fontWeight: 'bold' },
+  formCard: { backgroundColor: '#fff', padding: 8, borderRadius: 10, marginBottom: 8, elevation: 1 },
+  input: { borderWidth: 1, borderColor: '#ddd', padding: 6, marginBottom: 5, borderRadius: 6, backgroundColor: '#fafafa', fontSize: 13 },
+  saveButton: { backgroundColor: '#856404', padding: 10, borderRadius: 6, alignItems: 'center' },
+  buttonText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
+  searchInput: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#ddd', padding: 6, borderRadius: 8, marginBottom: 8 },
+  listHeaderRow: { flexDirection: 'row', paddingHorizontal: 10, marginBottom: 2 },
+  gridHeader: { fontSize: 11, fontWeight: 'bold', color: '#666' },
+  rowItem: { flexDirection: 'row', backgroundColor: '#fff', padding: 8, borderRadius: 8, marginVertical: 2, alignItems: 'center', elevation: 1 },
+  soldRow: { backgroundColor: '#ffebee', borderLeftWidth: 5, borderLeftColor: '#ef5350' },
+  soldText: { textDecorationLine: 'line-through', color: '#c62828' },
+  itemNameText: { fontSize: 13, fontWeight: '500' },
+  dateText: { fontSize: 9, color: '#999', marginTop: 1 },
+  soldButton: { backgroundColor: '#2e7d32', paddingVertical: 4, paddingHorizontal: 6, borderRadius: 4 },
+  soldButtonActive: { backgroundColor: '#c62828' },
+  soldButtonText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
+  footerSummary: { flexDirection: 'row', backgroundColor: '#fff', paddingVertical: 8, borderTopWidth: 2, borderTopColor: '#eee', justifyContent: 'space-around', position: 'absolute', bottom: 0, left: 0, right: 0 },
+  summaryBox: { alignItems: 'center' },
+  summaryLabel: { fontSize: 9, color: '#666' },
+  summaryValue: { fontSize: 12, fontWeight: 'bold', color: '#2e7d32' }
+});
